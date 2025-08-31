@@ -1,61 +1,100 @@
 {
-    // Base options and settings
     "midi": {
+        // path to the MIDI file
         "path": "./midi/toto-africa.mid",
+        // collapse   -> only uses the lowest note if multiple are playing at
+        //               once (faster)
+        // distribute -> distributes simultaneous notes across all available
+        //               drives in the channel (slower)
+        // synthesize -> attempts to synthesize the chord by overlaying
+        //               sinusoids in the firmware (beta)
         "parallel_mode": "collapse"
     },
-    "floppy_drives": [
+    // enables the drive heads to move back and forth
+    "movement": true,
+    // Defines any channel merging if we know that they never play
+    // simultaneously. Maps channel numbers to channels listed in the source
+    // MIDI file. Keys here get assigned to individual drives or drive stacks.
+    "channel_mapping": {
+        // lead
+        "0": [
+            0
+        ],
+        // bass
+        "1": [
+            1
+        ],
+        // guitar and marimba
+        "2": [
+            2,
+            4
+        ],
+        // voice
+        "3": [
+            3
+        ],
+        // flute
+        "4": [
+            5
+        ],
+        // flute and marimba
+        "5": [
+            6,
+            7
+        ],
+        // marimba
+        "6": [
+            8
+        ],
+        // drums
+        "7": [
+            9
+        ]
+    },
+    // Defines how each drive stack maps to channels in the channel mapping.
+    "drive_stacks": [
         {
-            "id": 1,
+            "can_id": 1,
             "drive_count": 8,
-            "movement": true,
-            "tracks": {
-                "1": {
-                    "1": [
-                        0
-                    ]
-                },
-                "2": {
-                    "2": [
-                        1
-                    ]
-                },
-                "3": {
-                    "3": [
-                        2
-                    ]
-                },
-                "4": {
-                    "4": [
-                        3,
-                        4,
-                        5,
-                        6
-                    ]
-                },
-                "5": {
-                    "5": [
-                        4,
-                        5,
-                        6
-                    ]
-                },
-                "6": {
-                    "6": [
-                        5
-                    ]
-                },
-                "7": {
-                    "7": [
-                        6
-                    ]
-                },
-                "8": {
-                    "8": [
-                        7
-                    ]
-                }
-            }
+            // If an integer, entire drive stack is assigned that channel. If an
+            // array, each drive is assigned to the channel in the index of the
+            // array that maps to the drive number.
+            "channel_assignment": 0
+        },
+        {
+            "can_id": 2,
+            "drive_count": 8,
+            "channel_assignment": 1
+        },
+        {
+            "can_id": 3,
+            "drive_count": 8,
+            "channel_assignment": 2
+        },
+        {
+            "can_id": 4,
+            "drive_count": 8,
+            "channel_assignment": 3
+        },
+        {
+            "can_id": 5,
+            "drive_count": 8,
+            "channel_assignment": 4
+        },
+        {
+            "can_id": 6,
+            "drive_count": 8,
+            "channel_assignment": 5
+        },
+        {
+            "can_id": 7,
+            "drive_count": 8,
+            "channel_assignment": 6
+        },
+        {
+            "can_id": 8,
+            "drive_count": 8,
+            "channel_assignment": 7
         }
     ]
 }

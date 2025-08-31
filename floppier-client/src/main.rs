@@ -1,5 +1,45 @@
-#![allow(non_snake_case)]
+//! This is the main firmware binary for the floppier master drive stack
+//! controller.
+//!
+//! The drive stack controller is responsible for communicating with the
+//! composer to handle sending status updates, accepting new drive
+//! configurations, accepting lifecycle commands (resetting drives), and of
+//! course accepting MIDI events.
+//!
+//! The drive controller keeps an in memory configuration structure which
+//! tracks which of its 8 drive ports are populated as well as the relationship
+//! between drives through up to 8 drive groups. Drive groups are the constructs
+//! that actually have a note state. All drives within the same group get
+//! updated at some interval based on their current note frequency, and all
+//! drives recieve the same step edge pulses. This saves computational cost by
+//! reducing redundant work for drives that follow the same MIDI track.
+//!
+//! CORE0 handles communication with the composer server via USB or CAN bus.
+//!
+//! CORE1 handles driving the stepper motors and is much more interesting. The
+//! core runs a main async task which listens for updates to the shift register
+//! state as well as requests to perform life cycle commands like resetting or
+//! halting drives.
+//!
+//!
+//!
+//!
+//! For configuration, we take the MIDI file for some music and do analysis to
+//! determine several things including: the total number of channels (different
+//! instruments), how many tracks each channel is included in, and the maximum
+//! number of simultaneous notes which any channel plays across all tracks. We
+//! then find any channels which never play together. This allows us to re-use
+//! drive groups for different channels, increasing our hardware utilization. We
+//! then perform temporal drive group allocation (with positional
+//! preservation).The entire composition is iterated, allocating drive time for
+//! each track as needed. New allocations are taken from the free drive space
+//! until all free drive space has been exhausted.
+//!
+//! For the work stealing scheduler, we analyze the MIDI file to determine: the
+//! total number of channels, the total number of simultaneous channels, the
+//! total number of simultaneous notes,
 
+#![allow(non_snake_case)]
 #![no_std]
 #![no_main]
 
@@ -93,7 +133,8 @@ enum ClientState {
 fn main() -> ! {
     defmt::info!("Floppier Client v{}", env!("CARGO_PKG_VERSION"));
 
-    init_heap();
+    // SAFETY: only called once during setup
+    unsafe { init_heap() };
 
     let mut pac = pac::Peripherals::take().unwrap();
     let mut watchdog = Watchdog::new(pac.WATCHDOG);
@@ -174,12 +215,12 @@ fn main() -> ! {
     }
 }
 
-fn init_heap() {
+unsafe fn init_heap() {
     use core::mem::MaybeUninit;
 
     const HEAP_SIZE: usize = 1024 * 16;
     static mut HEAP_MEM: [MaybeUninit<u8>; HEAP_SIZE] = [MaybeUninit::uninit(); HEAP_SIZE];
-    unsafe { HEAP.init(HEAP_MEM.as_ptr() as usize, HEAP_SIZE) }
+    unsafe { HEAP.init(core::ptr::addr_of_mut!(HEAP_MEM) as usize, HEAP_SIZE) }
 }
 
 fn init_usb_device(
@@ -204,6 +245,7 @@ fn init_usb_device(
     // Grab a reference to the USB Bus allocator. We are promising to the
     // compiler not to take mutable access to this global variable whilst this
     // reference exists!
+    #[allow(static_mut_refs)]
     let bus_ref = unsafe { USB_BUS.as_ref().unwrap() };
 
     // Set up the USB Communications Class Device driver
@@ -235,6 +277,7 @@ fn init_usb_device(
 /// We do all our USB work under interrupt, so the main thread can continue on
 /// knowing nothing about USB.
 #[allow(non_snake_case)]
+#[allow(static_mut_refs)]
 #[interrupt]
 unsafe fn USBCTRL_IRQ() {
     // Grab the global objects. This is OK as we only access them under interrupt.
@@ -430,6 +473,7 @@ fn set_config(config: SetConfig) {
     });
 }
 
+#[allow(static_mut_refs)]
 fn reset_drives() {
     critical_section::with(|_| {
         let mut timer = unsafe { TIMER }.unwrap();
@@ -462,6 +506,7 @@ fn reset_drives() {
     })
 }
 
+#[allow(static_mut_refs)]
 #[interrupt]
 fn TIMER_IRQ_0() {
     let alarm = unsafe { ALARM0.as_mut().unwrap() };
@@ -502,7 +547,7 @@ fn TIMER_IRQ_0() {
                 .to_micros();
             defmt::warn!(
                 "TIMER_IRQ_0 overran alotted time (TIMER_RESOLUTION_US) by {}µs! (total elapsed = {}µs)",
-                overrun_us, 
+                overrun_us,
                 elapsed_time.to_micros(),
             );
         }

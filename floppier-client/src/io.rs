@@ -13,6 +13,7 @@ static mut READ_BUFFER_LEN: usize = 0;
 /// This gets called during USB event interrupts because data packets are sometimes split across
 /// multiple USB packets. This function will read the data from the serial port and append it to the
 /// internal read buffer until a full message has been received.
+#[allow(static_mut_refs)]
 pub fn update_read_buffer(serial: &mut SerialPort<UsbBus>) {
     let mut buf = [0u8; 64];
     let count = match serial.read(&mut buf) {
@@ -61,6 +62,7 @@ pub fn update_read_buffer(serial: &mut SerialPort<UsbBus>) {
 ///
 /// Must be called after a call to `update_read_buffer` to ensure that the read buffer
 /// does not overflow and is up to date
+#[allow(static_mut_refs)]
 pub fn get_received_message() -> Option<FloppierS2CMessage> {
     let read_buffer = unsafe { &mut READ_BUFFER };
     let read_buffer_len = unsafe { &mut READ_BUFFER_LEN };
