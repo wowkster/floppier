@@ -1,0 +1,109 @@
+[package]
+name = "floppier-client-v2"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Adrian Wowk <dev@adrianwowk.com>"]
+
+default-run = "floppier-client-v2"
+
+[dependencies]
+# Shared Client/Server Protocol
+floppier-proto = { path = "../floppier-proto", features = ["defmt"] }
+
+# Peripheral Drivers
+mcp2518fd = { git = "https://github.com/adom-inc/mcp2518fd.git", features = [
+    "defmt",
+    "async",
+] }
+
+# Embassy HAL
+embassy-rp = { git = "https://github.com/embassy-rs/embassy.git", branch = "main", features = [
+    "defmt",
+    "unstable-pac",
+    "time-driver",
+    "critical-section-impl",
+    "rp2040",
+] }
+embassy-embedded-hal = { git = "https://github.com/embassy-rs/embassy.git", branch = "main", features = [
+    "defmt",
+] }
+
+# Embassy Supporting Crates
+embassy-futures = { git = "https://github.com/embassy-rs/embassy.git", branch = "main" }
+embassy-executor = { git = "https://github.com/embassy-rs/embassy.git", branch = "main", features = [
+    "arch-cortex-m",
+    "executor-thread",
+    "executor-interrupt",
+    "defmt",
+    "nightly",
+] }
+embassy-sync = { git = "https://github.com/embassy-rs/embassy.git", branch = "main", features = [
+    "defmt",
+] }
+embassy-time = { git = "https://github.com/embassy-rs/embassy.git", branch = "main", features = [
+    "defmt",
+    "defmt-timestamp-uptime",
+] }
+assign-resources = { git = "https://github.com/adamgreig/assign-resources", rev = "bd22cb7a92031fb16f74a5da42469d466c33383e" }
+
+# Embedded HAL
+embedded-hal = { version = "1.0" }
+embedded-hal-async = "1.0"
+embedded-io-async = { version = "0.6.1", features = ["defmt-03"] }
+
+# Cortex-M
+cortex-m = { version = "0.7.6", features = ["inline-asm"] }
+cortex-m-rt = "0.7.3"
+critical-section = "1.1"
+
+# Debugging
+defmt = "0.3"
+defmt-rtt = "0.4"
+panic-probe = { version = "0.3", features = ["print-defmt"] }
+
+# General Helpers
+heapless = { version = "0.8", features = ["defmt-03"] }
+static_cell = "2.1"
+portable-atomic = { version = "1.5", features = ["critical-section"] }
+futures = { version = "0.3.31", default-features = false }
+enum-iterator = "2.1.0"
+num-traits = { version = "0.2.19", default-features = false }
+fixed = "1.28.0"
+num_enum = { version = "0.7.3", default-features = false }
+pio = "0.3.0"
+seq-macro = "0.3.5"
+usb-device = { version = "0.3.2" }
+usbd-serial = "0.2.2"
+
+[profile.dev]
+codegen-units = 1
+lto = 'fat'
+opt-level = 3
+
+# don't optimize the `cortex-m-rt` crate
+[profile.dev.package.cortex-m-rt] # +
+opt-level = 0 # +
+
+# but do optimize all the other dependencies
+[profile.dev.package."*"]
+codegen-units = 1 # better optimizations
+opt-level = "s"
+
+[profile.release]
+debug = false
+opt-level = 3
+lto = true
+strip = true
+overflow-checks = false
+debug-assertions = false
+codegen-units = 1
+
+# don't optimize the `cortex-m-rt` crate
+[profile.release.package.cortex-m-rt] # +
+opt-level = 0 # +
+
+# but do optimize all the other dependencies
+[profile.release.package."*"]
+codegen-units = 1 # better optimizations
+opt-level = "s"

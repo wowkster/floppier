@@ -79,3 +79,19 @@ pub enum LimitedMidiMessage {
     ControlChange { control: u8, value: u8 },
     PitchBend { value: i16 },
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum ControlMessageKind {
+    Fault,
+    Halt,
+    Heartbeat,
+    SetDriveAssociation,
+    SetMovementEnabled,
+    SetParallelMode,
+    Ping,
+    Pong,
+    Reset,
+    Ready,
+    Status,
+}
