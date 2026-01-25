@@ -5,6 +5,8 @@ use embassy_rp::{
     interrupt,
     interrupt::{InterruptExt, Priority},
     pac::{Interrupt, TIMER},
+    peripherals::PIO0,
+    pio::Pio,
     spinlock_mutex::SpinlockRawMutex,
 };
 use embassy_sync::channel::{Channel, TrySendError};
@@ -14,13 +16,14 @@ use crate::{
     Irqs, ShiftRegisterResources, TIMER_RESOLUTION_US,
     floppy_drive::{Direction, DriveState, FloppyDrive},
     note::Note,
+    shift_register::SN74HC595,
 };
 
 const MAX_DRIVE_COUNT: usize = 8;
 
 struct StepExecutor {
     /// Shift register driver used to output all the drive states
-    shift_register: SN74HC595<'static>,
+    shift_register: SN74HC595<'static, PIO0, 0>,
     /// States of all the floppy drives
     floppy_drives: [FloppyDrive; MAX_DRIVE_COUNT],
 }
@@ -40,16 +43,16 @@ impl StepExecutor {
             for _ in 0..FloppyDrive::NUM_TRACKS {
                 state.set_step(true);
                 self.shift_register.write_byte_to_all(state.into());
-                Timer::after_millis(3);
+                Timer::after_millis(3).await;
 
                 state.set_step(false);
                 self.shift_register.write_byte_to_all(state.into());
-                Timer::after_millis(3);
+                Timer::after_millis(3).await;
             }
 
             state.set_direction(state.direction().inverse());
 
-            Timer::after_millis(200);
+            Timer::after_millis(200).await;
         }
     }
 

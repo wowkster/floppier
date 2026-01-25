@@ -95,3 +95,9 @@ pub enum ControlMessageKind {
     Ready,
     Status,
 }
+
+#[modular_bitfield::bitfield]
+pub struct StatusFrame {
+    pub mon_temp: f32,
+    pub mon_5v: f32,
+}

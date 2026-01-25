@@ -25,14 +25,8 @@
 #![no_main]
 #![feature(impl_trait_in_assoc_type)]
 
-use core::{
-    cell::{Cell, RefCell},
-    mem::MaybeUninit,
-};
-
-use critical_section::Mutex;
 use defmt_rtt as _;
-use embassy_executor::{Executor, InterruptExecutor, Spawner};
+use embassy_executor::{Executor, Spawner};
 use embassy_futures::select::{Either, select};
 use embassy_rp::{
     Peri,
@@ -40,35 +34,23 @@ use embassy_rp::{
     peripherals,
 };
 use embassy_rp::{
-    interrupt::{InterruptExt, Priority},
     multicore::{Stack, spawn_core1},
-    pac::{self, Interrupt},
     peripherals::{PIO0, WATCHDOG},
-    pio::Pio,
     spinlock_mutex::SpinlockRawMutex,
     watchdog::Watchdog,
 };
 use embassy_sync::channel::Channel;
 use embassy_time::{Duration, Instant, Timer};
-use embedded_hal::delay::DelayNs;
-use floppier_client_v2::shift_register::SN74HC595;
-use floppier_proto::{
-    ControlMessageKind, FloppierC2SMessage, FloppierS2CMessage, LimitedMidiMessage, MidiEvent,
-    SetConfig,
-};
-use futures::FutureExt;
-use heapless::Vec;
-use mcp2518fd::{id::StandardId, message::tx::TxMessage};
+use floppier_proto::ControlMessageKind;
 use panic_probe as _;
 use static_cell::StaticCell;
-use usb_device::{class_prelude::*, prelude::*};
-use usbd_serial::SerialPort;
 
 use crate::step::{StepperCommand, queue_stepper_command};
 
 mod can;
 mod floppy_drive;
 mod note;
+mod shift_register;
 mod step;
 
 pub const TIMER_RESOLUTION_US: u64 = 20;
@@ -107,7 +89,7 @@ assign_resources::assign_resources! {
     },
     /// SN74HC595 Shift Register
     shift_register: ShiftRegisterResources {
-        pio: PIO1,
+        pio: PIO0,
         oe: PIN_16,
         rclk: PIN_17,
         sclk: PIN_18,
@@ -131,14 +113,16 @@ fn entrypoint() -> ! {
         unsafe { &mut *core::ptr::addr_of_mut!(CORE1_STACK) },
         move || {
             let executor = CORE1_EXECUTOR.init(Executor::new());
-            executor.run(|spawner| spawner.must_spawn(main_core1(spawner, r.shift_register)))
+            executor
+                .run(|spawner| spawner.spawn(step::main_core1(spawner, r.shift_register).unwrap()))
         },
     );
 
     // Spawn Core0 task to handle communication with the server over CAN and USB
     let executor = CORE0_EXECUTOR.init(Executor::new());
-    executor
-        .run(|spawner| spawner.must_spawn(main_core0(spawner, r.can, r.led, r.monitor, p.WATCHDOG)))
+    executor.run(|spawner| {
+        spawner.spawn(main_core0(spawner, r.can, r.led, r.monitor, p.WATCHDOG).unwrap())
+    })
 }
 
 #[embassy_executor::task]
@@ -153,10 +137,10 @@ async fn main_core0(
     watchdog.pause_on_debug(true);
     watchdog.start(Duration::from_millis(200));
 
-    spawner.spawn(can::can_task(can));
-    spawner.spawn(leds_task(leds));
-    spawner.spawn(monitoring_task(monitor));
-    spawner.spawn(heartbeat_task());
+    spawner.spawn(can::can_task(can).unwrap());
+    spawner.spawn(leds_task(leds).unwrap());
+    spawner.spawn(monitoring_task(monitor).unwrap());
+    spawner.spawn(heartbeat_task().unwrap());
 
     loop {
         watchdog.feed();
@@ -167,7 +151,7 @@ async fn main_core0(
 /// Blinks the user LED on startup
 #[embassy_executor::task]
 async fn leds_task(leds: LedResources) {
-    let led = Output::new(leds.user, Level::Low);
+    let mut led = Output::new(leds.user, Level::Low);
 
     for _ in 0..3 {
         led.set_high();
@@ -208,7 +192,7 @@ async fn monitoring_task(r: MonitorResources) {
 
         can::queue_control_message(
             ControlMessageKind::Status,
-            StatusFrame::new()
+            floppier_proto::StatusFrame::new()
                 .with_mon_temp(temperature_scaled)
                 .with_mon_5v(voltage_scaled)
                 .into_bytes(),
@@ -241,11 +225,11 @@ static HEARTBEAT_CHANNEL: Channel<SpinlockRawMutex<2>, (), 2> = Channel::new();
 async fn heartbeat_task() {
     const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(100);
 
-    let heatbeat_rx = HEARTBEAT_CHANNEL.receiver();
+    let heartbeat_rx = HEARTBEAT_CHANNEL.receiver();
     let mut deadline = Instant::now() + HEARTBEAT_INTERVAL;
 
     loop {
-        match select(heatbeat_rx.receive(), Timer::at(deadline)).await {
+        match select(heartbeat_rx.receive(), Timer::at(deadline)).await {
             Either::First(_) => {
                 deadline = Instant::now() + HEARTBEAT_INTERVAL;
             }

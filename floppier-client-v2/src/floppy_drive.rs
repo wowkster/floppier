@@ -127,7 +127,7 @@ impl DriveState {
     }
 
     #[inline]
-    pub fn direction(&mut self) -> Direction {
+    pub fn direction(&self) -> Direction {
         match ((self.0 & 0xFB) >> 2) == 0 {
             true => Direction::Forward,
             false => Direction::Reverse,

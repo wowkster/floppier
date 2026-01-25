@@ -1,56 +1,62 @@
+use embassy_rp::{
+    Peri,
+    gpio::{Level, Output, Pin},
+    pio::{Common, Config, Direction, Instance, PioPin, StateMachine},
+};
 use embedded_hal::digital::OutputPin;
+use fixed::traits::ToFixed;
 use pio::ProgramWithDefines;
 
-type SerialInputPin = Pin<Gpio2, FunctionPio0, PullDown>;
-type SerialClockPin = Pin<Gpio3, FunctionPio0, PullDown>;
-type StorageClockPin = Pin<Gpio4, FunctionPio0, PullDown>;
-type PIOPins = (SerialInputPin, SerialClockPin, StorageClockPin);
-
-type Pio = PIO<PIO0>;
-type PioUninitStateMachine = UninitStateMachine<(PIO0, SM0)>;
-type PioTx = Tx<(PIO0, SM0)>;
-
-type OutputEnablePin = Pin<Gpio5, FunctionSio<SioOutput>, PullDown>;
-
+/// This is a sync driver for the 74HC595 shift register from TI. It uses the
+/// PIO subsystem to output data to multiple shift registers in series faster
+/// than it could be done in software.
+/// 
 /// https://www.ti.com/lit/ds/symlink/sn74hc595.pdf
-pub struct SN74HC595 {
-    output_enable: OutputEnablePin,
-    tx: PioTx,
+pub struct SN74HC595<'d, P: Instance, const S: usize> {
+    sm: StateMachine<'d, P, S>,
+    output_enable: Output<'d>,
 }
 
-impl SN74HC595 {
+impl<'d, P: Instance, const S: usize> SN74HC595<'d, P, S> {
     pub fn new(
-        mut pio: Pio,
-        uninit_sm: PioUninitStateMachine,
-        (serial_input, serial_clock, storage_clock): PIOPins,
-        mut output_enable: OutputEnablePin,
+        common: &mut Common<'d, P>,
+        mut sm: StateMachine<'d, P, S>,
+        (serial_input, serial_clock, storage_clock): (
+            Peri<'d, impl PioPin>,
+            Peri<'d, impl PioPin>,
+            Peri<'d, impl PioPin>,
+        ),
+        oe: Peri<'d, impl Pin>,
     ) -> Self {
-        output_enable.set_high().unwrap();
+        let ProgramWithDefines { program, .. } = pio::pio_file!("src/sn74hc595.pio");
+        let program = common.load_program(&program);
 
-        let (serial_input_id, serial_clock_id, storage_clock_id) = (
-            serial_input.id().num,
-            serial_clock.id().num,
-            storage_clock.id().num,
+        let mut output_enable = Output::new(oe, Level::High);
+        output_enable.set_high();
+
+        let (serial_input, serial_clock, storage_clock) = (
+            common.make_pio_pin(serial_input),
+            common.make_pio_pin(serial_clock),
+            common.make_pio_pin(storage_clock),
         );
 
-        let ProgramWithDefines { program, .. } = pio::pio_file!("src/sn74hc595.pio");
+        sm.set_pins(Level::Low, &[&serial_input, &serial_clock, &storage_clock]);
+        sm.set_pin_dirs(
+            Direction::Out,
+            &[&serial_input, &serial_clock, &storage_clock],
+        );
 
-        let installed = pio.install(&program).unwrap();
-        let (mut sm, _, tx) = PIOBuilder::from_installed_program(installed)
-            .out_pins(serial_input_id, 1)
-            .set_pins(serial_clock_id, 2)
-            .clock_divisor_fixed_point(1, 0)
-            .autopull(true)
-            .build(uninit_sm);
+        let mut cfg = Config::default();
 
-        sm.set_pindirs([
-            (serial_input_id, PinDir::Output),
-            (serial_clock_id, PinDir::Output),
-            (storage_clock_id, PinDir::Output),
-        ]);
-        sm.start();
+        cfg.set_out_pins(&[&serial_input, &serial_clock, &storage_clock]);
+        cfg.use_program(&program, &[&serial_clock, &storage_clock]);
+        cfg.clock_divider = 1.to_fixed();
+        cfg.shift_out.auto_fill = true;
 
-        Self { output_enable, tx }
+        sm.set_config(&cfg);
+        sm.set_enable(true);
+
+        Self { sm, output_enable }
     }
 
     #[inline]
@@ -60,18 +66,20 @@ impl SN74HC595 {
     }
 
     pub fn write_byte_to_all(&mut self, data: u8) {
-        self.tx.write_u8_replicated(data.reverse_bits());
-        self.tx.write_u8_replicated(data.reverse_bits());
+        let value = u32::from_ne_bytes([data, data, data, data]);
+
+        self.sm.tx().push(value);
+        self.sm.tx().push(value);
     }
 
     pub fn write_bytes(&mut self, data: &[u8; 8]) {
-        self.tx.write(u32::from_le_bytes([
+        self.sm.tx().push(u32::from_le_bytes([
             data[0].reverse_bits(),
             data[1].reverse_bits(),
             data[2].reverse_bits(),
             data[3].reverse_bits(),
         ]));
-        self.tx.write(u32::from_le_bytes([
+        self.sm.tx().push(u32::from_le_bytes([
             data[4].reverse_bits(),
             data[5].reverse_bits(),
             data[6].reverse_bits(),

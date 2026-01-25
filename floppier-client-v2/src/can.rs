@@ -23,7 +23,9 @@ pub fn queue_control_message<const N: usize>(
         k @ (ControlMessageKind::Fault
         | ControlMessageKind::Pong
         | ControlMessageKind::Ready
-        | ControlMessageKind::Status) => StandardId::new(((k as u8) << 4) & get_node_id()).unwrap(),
+        | ControlMessageKind::Status) => {
+            StandardId::new(((k as u16) << 4) & get_node_id() as u16).unwrap()
+        }
         k => unreachable!("tried to send a S2C message: {k:?}"),
     };
 
@@ -32,10 +34,10 @@ pub fn queue_control_message<const N: usize>(
 
     let message = CanMessage {
         id,
-        data: buf.try_into().unwrap(),
+        data: Some(Vec::from_slice(&buf).unwrap()),
     };
 
-    CAN_MESSAGE_QUEUE.send(message).map_err(|_| FifoFull)
+    CAN_MESSAGE_QUEUE.try_send(message).map_err(|_| FifoFull)
 }
 
 fn get_node_id() -> u8 {
