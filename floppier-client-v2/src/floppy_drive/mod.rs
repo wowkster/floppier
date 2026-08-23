@@ -70,7 +70,7 @@ impl FloppyDrive {
         if self.current_position >= max_position {
             self.current_direction = Direction::Reverse;
             self.current_direction_tick = 0;
-        } else if self.current_position == min_position {
+        } else if self.current_position <= min_position {
             self.current_direction = Direction::Forward;
             self.current_direction_tick = 0;
         }
