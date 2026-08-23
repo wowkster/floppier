@@ -46,7 +46,7 @@ impl<'d, P: Instance, const S: usize> SN74HC595<'d, P, S> {
         cfg.use_program(&program, &[]);
         cfg.set_set_pins(&[&storage_clock, &serial_clock]);
         cfg.set_out_pins(&[&serial_input]);
-        cfg.clock_divider = 320.to_fixed();
+        cfg.clock_divider = 2.to_fixed();
         cfg.shift_out.auto_fill = true;
         
         sm.set_config(&cfg);

@@ -18,7 +18,6 @@ use floppier_client_v2::floppy_drive::shift_register::SN74HC595;
 
 embassy_rp::bind_interrupts!(struct Irqs {
     PIO0_IRQ_0 => embassy_rp::pio::InterruptHandler<PIO0>;
-    ADC_IRQ_FIFO => embassy_rp::adc::InterruptHandler;
     DMA_IRQ_0 => embassy_rp::dma::InterruptHandler<DMA_CH0>, embassy_rp::dma::InterruptHandler<DMA_CH1>;
 });
 
@@ -68,7 +67,9 @@ async fn main_core0(_spawner: Spawner, r: ShiftRegisterResources) {
     shift_register.set_output_enabled(true);
 
     loop {
-        shift_register.write_byte_to_all(0b1100_1010);
+        shift_register.write_byte_to_all(0b0000_0010);
+        Timer::after_micros(TIMER_RESOLUTION_US).await;
+        shift_register.write_byte_to_all(0b0000_0000);
         Timer::after_micros(TIMER_RESOLUTION_US).await;
     }
 }
