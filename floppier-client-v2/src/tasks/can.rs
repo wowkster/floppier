@@ -21,7 +21,7 @@ use mcp2518fd::{
         diagnostic::{BusDiagnosticRegister1, TransmitReceiveErrorCountRegister},
         fifo::{
             FifoNumber, HIGHEST_FIFO_PRIORITY, PayloadSize, RetransmissionAttempts,
-            TxQueueControlRegister,
+            TxQueueControlRegister, TxQueueStatusRegister,
         },
         filter::FilterNumber,
         interrupt::{
@@ -39,9 +39,9 @@ use static_cell::StaticCell;
 
 use crate::{
     CanResources, Irqs,
-    floppy_drive::note::Note,
     tasks::{heartbeat, step},
 };
+use floppier_client_v2::floppy_drive::note::Note;
 
 // ========================= CAN MESSAGE QUEUE =========================
 
@@ -161,6 +161,31 @@ pub async fn can_task(r: CanResources) {
                     .unwrap();
 
                     Timer::after_millis(10).await;
+
+                    continue;
+                }
+
+                if irq.generic_code() == InterruptFlagCode::TransmitAttemptInterrupt {
+                    defmt::warn!("transmission attempts exhausted. resetting tx queue fifo");
+
+                    can.modify_register(|mut reg: TxQueueStatusRegister| {
+                        reg.clear_txatif();
+                        reg
+                    })
+                    .await
+                    .unwrap();
+                    can.modify_register(|mut reg: TxQueueControlRegister| {
+                        reg.set_freset();
+                        reg
+                    })
+                    .await
+                    .unwrap();
+
+                    while can.read_register::<TxQueueControlRegister>().await.unwrap().freset() {
+                        Timer::after_micros(500).await;
+                    }
+
+                    defmt::debug!("finished resetting tx queue fifo");
 
                     continue;
                 }
@@ -463,7 +488,8 @@ async fn init_can(can: &mut MCP2518FD<CanSpiDevice>) -> Result<(), mcp2518fd::Co
             tx_event_fifo: None,
             tx_queue: Some(
                 TxQueueConfiguration::new(HIGHEST_FIFO_PRIORITY, 16, PayloadSize::Bytes8)
-                    .with_retransmission_attempts(RetransmissionAttempts::ThreeRetries),
+                    .with_retransmission_attempts(RetransmissionAttempts::ThreeRetries)
+                    .with_transmit_attempts_exhausted_interrupt(true),
             ),
             enable_time_based_counter: false,
             data_bits_to_match: None,
@@ -473,6 +499,12 @@ async fn init_can(can: &mut MCP2518FD<CanSpiDevice>) -> Result<(), mcp2518fd::Co
         },
         &mut Delay,
     )
+    .await?;
+
+    can.modify_register(|mut ciint: InterruptRegister| {
+        ciint.set_txatie(true);
+        ciint
+    })
     .await?;
 
     can.configure_fifo(
