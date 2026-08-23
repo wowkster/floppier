@@ -7,10 +7,12 @@
         "rust-analyzer": {
             "initialization_options": {
                 "linkedProjects": [
+                    // "floppier-client/Cargo.toml",
                     "floppier-client-v2/Cargo.toml"
                 ],
                 "cargo": {
                     "target": "thumbv6m-none-eabi",
+                    // "target": "x86_64-unknown-linux-gnu",
                     "allTargets": false
                 },
                 "check": {

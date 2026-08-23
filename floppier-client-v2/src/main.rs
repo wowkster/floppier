@@ -14,6 +14,7 @@
 //! drives recieve the same step edge pulses. This saves computational cost by
 //! reducing redundant work for drives that follow the same MIDI track.
 //!
+//!
 //! CORE0 handles communication with the composer server via USB or CAN bus.
 //!
 //! CORE1 handles driving the stepper motors and is much more interesting. The
@@ -26,44 +27,34 @@
 #![feature(impl_trait_in_assoc_type)]
 
 use defmt_rtt as _;
+use panic_probe as _;
+
 use embassy_executor::{Executor, Spawner};
-use embassy_futures::select::{Either, select};
-use embassy_rp::{
-    Peri,
-    gpio::{Level, Output, Pull},
-    peripherals,
-};
+use embassy_rp::peripherals::{DMA_CH0, DMA_CH1};
+use embassy_rp::{Peri, clocks::ClockConfig, peripherals};
 use embassy_rp::{
     multicore::{Stack, spawn_core1},
     peripherals::{PIO0, WATCHDOG},
-    spinlock_mutex::SpinlockRawMutex,
     watchdog::Watchdog,
 };
-use embassy_sync::channel::Channel;
 use embassy_time::{Duration, Instant, Timer};
-use floppier_proto::ControlMessageKind;
-use panic_probe as _;
 use static_cell::StaticCell;
 
-use crate::step::{StepperCommand, queue_stepper_command};
+use crate::tasks::{can, heartbeat, leds, monitor, step};
 
-mod can;
-mod floppy_drive;
-mod note;
-mod shift_register;
-mod step;
+mod tasks;
 
-pub const TIMER_RESOLUTION_US: u64 = 20;
 
 embassy_rp::bind_interrupts!(struct Irqs {
     PIO0_IRQ_0 => embassy_rp::pio::InterruptHandler<PIO0>;
     ADC_IRQ_FIFO => embassy_rp::adc::InterruptHandler;
+    DMA_IRQ_0 => embassy_rp::dma::InterruptHandler<DMA_CH0>, embassy_rp::dma::InterruptHandler<DMA_CH1>;
 });
 
 static CORE0_EXECUTOR: StaticCell<Executor> = StaticCell::new();
 
 static CORE1_EXECUTOR: StaticCell<Executor> = StaticCell::new();
-static mut CORE1_STACK: Stack<{ 1024 * 32 }> = Stack::new();
+static mut CORE1_STACK: Stack<{ 1024 * 4 }> = Stack::new();
 
 assign_resources::assign_resources! {
     // led signaling
@@ -104,7 +95,12 @@ fn entrypoint() -> ! {
 
     defmt::info!("Floppier Client 2 v{}", env!("CARGO_PKG_VERSION"));
 
-    let p = embassy_rp::init(Config::default());
+    defmt::info!(
+        "reboot_resason: {}",
+        embassy_rp::pac::WATCHDOG.reason().read()
+    );
+
+    let p = embassy_rp::init(Config::new(ClockConfig::crystal(12_000_000)));
     let r = split_resources!(p);
 
     // Spawn Core1 task to accept lifecycle commands and drive step execution
@@ -112,17 +108,22 @@ fn entrypoint() -> ! {
         p.CORE1,
         unsafe { &mut *core::ptr::addr_of_mut!(CORE1_STACK) },
         move || {
+            defmt::debug!("starting core 1 executor");
+
             let executor = CORE1_EXECUTOR.init(Executor::new());
-            executor
-                .run(|spawner| spawner.spawn(step::main_core1(spawner, r.shift_register).unwrap()))
+            executor.run(|spawner| spawner.spawn(main_core1(spawner, r.shift_register).unwrap()))
         },
     );
 
-    // Spawn Core0 task to handle communication with the server over CAN and USB
-    let executor = CORE0_EXECUTOR.init(Executor::new());
-    executor.run(|spawner| {
-        spawner.spawn(main_core0(spawner, r.can, r.led, r.monitor, p.WATCHDOG).unwrap())
-    })
+    {
+        defmt::debug!("starting core 0 executor");
+
+        // Spawn Core0 task to handle communication with the server over CAN and USB
+        let executor = CORE0_EXECUTOR.init(Executor::new());
+        executor.run(|spawner| {
+            spawner.spawn(main_core0(spawner, r.can, r.led, r.monitor, p.WATCHDOG).unwrap())
+        })
+    }
 }
 
 #[embassy_executor::task]
@@ -135,107 +136,20 @@ async fn main_core0(
 ) {
     let mut watchdog = Watchdog::new(watchdog);
     watchdog.pause_on_debug(true);
-    watchdog.start(Duration::from_millis(200));
+    watchdog.start(Duration::from_millis(500));
 
     spawner.spawn(can::can_task(can).unwrap());
-    spawner.spawn(leds_task(leds).unwrap());
-    spawner.spawn(monitoring_task(monitor).unwrap());
-    spawner.spawn(heartbeat_task().unwrap());
+    spawner.spawn(leds::leds_task(leds).unwrap());
+    spawner.spawn(monitor::monitoring_task(monitor).unwrap());
+    spawner.spawn(heartbeat::heartbeat_task().unwrap());
 
     loop {
-        watchdog.feed();
+        watchdog.feed(Duration::from_millis(500));
         Timer::after_millis(100).await;
     }
 }
 
-/// Blinks the user LED on startup
 #[embassy_executor::task]
-async fn leds_task(leds: LedResources) {
-    let mut led = Output::new(leds.user, Level::Low);
-
-    for _ in 0..3 {
-        led.set_high();
-        Timer::after_millis(100).await;
-        led.set_low();
-        Timer::after_millis(100).await;
-    }
-}
-
-/// Reads the current temperature and intput voltaghe from the ADC and reports
-/// it over the CAN bus
-#[embassy_executor::task]
-async fn monitoring_task(r: MonitorResources) {
-    use embassy_rp::adc::{Adc, Channel, Config};
-
-    let mut adc = Adc::new(r.adc, Irqs, Config::default());
-
-    let mut temp_channel = Channel::new_temp_sensor(r.mon_temp);
-    let mut voltage_channel = Channel::new_pin(r.mon_5v, Pull::None);
-
-    loop {
-        let temperature_raw = adc
-            .read(&mut temp_channel)
-            .await
-            .expect("Failed to read ADC temp sensor");
-        let voltage_raw = adc
-            .read(&mut voltage_channel)
-            .await
-            .expect("Failed to read ADC 5V voltage");
-
-        let temperature_scaled = convert_to_celsius(temperature_raw);
-        let voltage_scaled = convert_to_volts(voltage_raw);
-
-        // this operation is pretty CPU intensive without an FPU so we don't
-        // poll very often. we could honestly reduce this even further if we
-        // wanted to.
-        Timer::after_millis(250).await;
-
-        can::queue_control_message(
-            ControlMessageKind::Status,
-            floppier_proto::StatusFrame::new()
-                .with_mon_temp(temperature_scaled)
-                .with_mon_5v(voltage_scaled)
-                .into_bytes(),
-        )
-        .ok();
-    }
-}
-
-#[inline]
-/// scales the raw ADC reading into the ADC input range of [0V,3.3V)
-const fn scale_to_3_3v(raw: u16) -> f32 {
-    raw as f32 * 3.3 / 4096.0
-}
-
-#[inline]
-const fn convert_to_celsius(raw: u16) -> f32 {
-    // according to chapter 12.4.6. Temperature Sensor in RP2350 datasheet
-    27.0 - (scale_to_3_3v(raw) - 0.706) / 0.001721
-}
-
-#[inline]
-const fn convert_to_volts(raw: u16) -> f32 {
-    // reverses the 2x voltage divider
-    scale_to_3_3v(raw) * 2.
-}
-
-static HEARTBEAT_CHANNEL: Channel<SpinlockRawMutex<2>, (), 2> = Channel::new();
-
-#[embassy_executor::task]
-async fn heartbeat_task() {
-    const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(100);
-
-    let heartbeat_rx = HEARTBEAT_CHANNEL.receiver();
-    let mut deadline = Instant::now() + HEARTBEAT_INTERVAL;
-
-    loop {
-        match select(heartbeat_rx.receive(), Timer::at(deadline)).await {
-            Either::First(_) => {
-                deadline = Instant::now() + HEARTBEAT_INTERVAL;
-            }
-            Either::Second(_) => {
-                queue_stepper_command(StepperCommand::Halt).ok();
-            }
-        }
-    }
+pub async fn main_core1(spawner: Spawner, shift_register: ShiftRegisterResources) {
+    spawner.spawn(step::step_task(shift_register).unwrap());
 }

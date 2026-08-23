@@ -1,18 +1,23 @@
 [package]
 name = "floppier-server"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 license = "MIT"
 authors = ["Adrian Wowk <dev@adrianwowk.com>"]
 
 [dependencies]
+floppier-proto = { path = "../floppier-proto" }
+
+slcan_fd = { git = "https://github.com/adom-inc/slcan_fd.git" }
+
 anyhow = "1.0.75"
 clap = { version = "4.4.8", features = ["derive"] }
+jsonc-parser = { version = "0.33.0", features = ["serde"] }
 midly = { version = "0.5.3", features = ["strict"] }
 serde = { version = "1.0.192", features = ["derive"] }
+serde_json = "1.0.127"
 serialport = "4.2.2"
 termion = "2.0.3"
-ciborium = "0.2.1"
-floppier-proto = { path = '../floppier-proto' }
-jsonc-parser = { version = "0.23.0", features = ["serde"] }
-serde_json = "1.0.127"
+tokio-serial = "5.5.0"
+tokio = { version = "1.53.1", features = ["full"] }
+tokio-util = { version = "0.7.19", features = ["rt"] }

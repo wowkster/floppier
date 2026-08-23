@@ -3,7 +3,10 @@ resolver = "2"
 members = [
     "floppier-proto",
     "floppier-server",
-    "floppier-client",
+    # "floppier-client",
     # "floppier-client-v2",
 ]
-exclude = ["floppier-client-v2"]
+exclude = [
+    "floppier-client",
+    "floppier-client-v2"
+]

@@ -1,0 +1,17 @@
+[
+  {
+    "label": "Launch probe-rs debugging",
+    "adapter": "probe-rs",
+    "request": "launch",
+    "cwd": "$ZED_WORKTREE_ROOT/floppier-client-v2",
+    "flashingConfig": {
+      "flashingEnabled": true,
+    },
+    "chip": "RP2040",
+    "coreConfigs": [
+        {
+          "programBinary": "/home/adrian/repos/wowkster/floppier/floppier-client-v2/target/thumbv6m-none-eabi/debug/floppier-client-v2"
+        }
+    ]
+  }
+]

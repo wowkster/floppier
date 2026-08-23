@@ -74,11 +74,11 @@ fn main() -> ! {
         pio,
         sm0,
         (
-            pins.gpio2.reconfigure(),
-            pins.gpio3.reconfigure(),
-            pins.gpio4.reconfigure(),
+            pins.gpio19.reconfigure(),
+            pins.gpio17.reconfigure(),
+            pins.gpio18.reconfigure(),
         ),
-        pins.gpio5.reconfigure(),
+        pins.gpio16.reconfigure(),
     );
 
     shift_register.set_output_enabled(true);
@@ -89,23 +89,26 @@ fn main() -> ! {
         direction: Direction::Reverse,
     };
 
-    for _ in 0..3 {
-        for _ in 0..FloppyDrive::NUM_TRACKS {
-            state.step = true;
-            shift_register.write_byte_to_all(state.into());
-            delay.delay_ms(3);
+    for _ in 0..10 {
+        // for _ in 0..FloppyDrive::NUM_TRACKS {
+        //     state.step = true;
+        //     shift_register.write_byte_to_all(state.into());
+        //     delay.delay_ms(3);
 
-            state.step = false;
-            shift_register.write_byte_to_all(state.into());
-            delay.delay_ms(3);
-        }
+        //     state.step = false;
+        //     shift_register.write_byte_to_all(state.into());
+        //     delay.delay_ms(3);
+        // }
 
-        state.direction = match state.direction {
-            Direction::Forward => Direction::Reverse,
-            Direction::Reverse => Direction::Forward,
-        };
+        // state.direction = match state.direction {
+        //     Direction::Forward => Direction::Reverse,
+        //     Direction::Reverse => Direction::Forward,
+        // };
 
-        delay.delay_ms(200);
+        shift_register.write_byte_to_all(0);
+        delay.delay_ms(500);
+        shift_register.write_byte_to_all(u8::MAX);
+        delay.delay_ms(500);
     }
 
     #[allow(clippy::empty_loop)]

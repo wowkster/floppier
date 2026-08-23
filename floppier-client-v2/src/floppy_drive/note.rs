@@ -4,7 +4,7 @@ use num_enum::{IntoPrimitive, TryFromPrimitive};
 use crate::TIMER_RESOLUTION_US;
 
 /// An enum of all the possible notes representable in MIDI
-/// 
+///
 /// https://www.music.mcgill.ca/~ich/classes/mumt306/StandardMIDIfileformat.html#BMA1_3
 #[allow(unused, non_camel_case_types)]
 #[rustfmt::skip]
@@ -22,7 +22,7 @@ pub enum Note {
     C6, Cs6, D6, Ds6, E6, F6, Fs6, G6, Gs6, A6, As6, B6,
     C7, Cs7, D7, Ds7, E7, F7, Fs7, G7, Gs7, A7, As7, B7,
     C8, Cs8, D8, Ds8, E8, F8, Fs8, G8, Gs8, A8, As8, B8,
-    C9, Cs9, D9, Ds9, E9, F9, Fs9, G9, 
+    C9, Cs9, D9, Ds9, E9, F9, Fs9, G9,
 }
 
 impl Note {
@@ -48,63 +48,63 @@ impl Note {
 }
 
 /// Table that maps MIDI note numbers to period in microseconds
-/// 
+///
 /// https://www.sensorsone.com/frequency-to-period-calculator/
 #[rustfmt::skip]
 const NOTE_TO_PERIOD_TABLE: [u32;128] = [
     // C-1 to B-1
-    0,      0,      0,      0, 
-    0,      0,      0,      0, 
-    0,      0,      0,      0, 
+    0,      0,      0,      0,
+    0,      0,      0,      0,
+    0,      0,      0,      0,
     // C0 to B0
-    61156,  57723,  54483,  51425, 
-    48539,  45815,  43243,  40816, 
+    61156,  57723,  54483,  51425,
+    48539,  45815,  43243,  40816,
     38525,  36363,  34322,  32396,
     // C1 to B1
-    30578,  28861,  27241,  25712, 
-    24269,  22907,  21621,  20408, 
-    19262,  18181,  17161,  16198, 
+    30578,  28861,  27241,  25712,
+    24269,  22907,  21621,  20408,
+    19262,  18181,  17161,  16198,
     // C2 to B2
-    15289,  14430,  13620,  12856, 
-    12134,  11453,  10810,  10204, 
+    15289,  14430,  13620,  12856,
+    12134,  11453,  10810,  10204,
     9631,   9090,   8580,   8099,
     // C3 to B3
-    7644,   7215,   6810,   6428, 
-    6067,   5726,   5405,   5102, 
-    4815,   4545,   4290,   4049, 
+    7644,   7215,   6810,   6428,
+    6067,   5726,   5405,   5102,
+    4815,   4545,   4290,   4049,
     // C4 to B4
-    3822,   3607,   3405,   3214, 
-    3033,   2863,   2702,   2551, 
-    2407,   2272,   2145,   2024, 
+    3822,   3607,   3405,   3214,
+    3033,   2863,   2702,   2551,
+    2407,   2272,   2145,   2024,
     // C5 to B5
-    1911,   1803,   1702,   1607, 
-    1516,   1431,   1351,   1275, 
-    1203,   1136,   1072,   1012, 
+    1911,   1803,   1702,   1607,
+    1516,   1431,   1351,   1275,
+    1203,   1136,   1072,   1012,
     // C6 to B6
-    955,    901,    851,    803, 
-    758,    715,    675,    637, 
-    601,    568,    536,    506, 
+    955,    901,    851,    803,
+    758,    715,    675,    637,
+    601,    568,    536,    506,
     // C7 to B7
-    477,    450,    425,    401, 
-    379,    357,    337,    318, 
-    300,    284,    268,    253, 
+    477,    450,    425,    401,
+    379,    357,    337,    318,
+    300,    284,    268,    253,
     // C8 to B8
-    238,    225,    212,    200, 
-    189,    178,    168,    159, 
-    150,    142,    134,    126, 
+    238,    225,    212,    200,
+    189,    178,    168,    159,
+    150,    142,    134,    126,
     // C9 to G9
-    0,      0,      0,      0, 
-    0,      0,      0,      0, 
+    0,      0,      0,      0,
+    0,      0,      0,      0,
 ];
 
 const TIMER_RESOLUTION_US_U32: u32 = TIMER_RESOLUTION_US as u32;
 
 /// Table that maps MIDI note numbers to the number of ticks required to play that note
-/// 
+///
 /// = period / timer_resolution
 #[rustfmt::skip]
 const NOTE_TO_TICKS_TABLE: [u32;128] = [
-    NOTE_TO_PERIOD_TABLE[0] / TIMER_RESOLUTION_US_U32, NOTE_TO_PERIOD_TABLE[1] / TIMER_RESOLUTION_US_U32, 
+    NOTE_TO_PERIOD_TABLE[0] / TIMER_RESOLUTION_US_U32, NOTE_TO_PERIOD_TABLE[1] / TIMER_RESOLUTION_US_U32,
     NOTE_TO_PERIOD_TABLE[2] / TIMER_RESOLUTION_US_U32, NOTE_TO_PERIOD_TABLE[3] / TIMER_RESOLUTION_US_U32,
     NOTE_TO_PERIOD_TABLE[4] / TIMER_RESOLUTION_US_U32, NOTE_TO_PERIOD_TABLE[5] / TIMER_RESOLUTION_US_U32,
     NOTE_TO_PERIOD_TABLE[6] / TIMER_RESOLUTION_US_U32, NOTE_TO_PERIOD_TABLE[7] / TIMER_RESOLUTION_US_U32,
@@ -172,7 +172,7 @@ const NOTE_TO_TICKS_TABLE: [u32;128] = [
 
 /// Table that maps MIDI note numbers to half the numbr of ticks required to play that note.
 /// This corresponds to the number of ticks to play half a period (the time between toggling the step pin).
-/// 
+///
 /// = period / (timer_resolution * 2)
 #[rustfmt::skip]
 const NOTE_TO_HALF_TICKS_TABLE: [u32;128] = [

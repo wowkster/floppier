@@ -1,7 +1,10 @@
 use core::fmt::Debug;
 use defmt::Format;
 
-use crate::note::Note;
+use crate::floppy_drive::note::Note;
+
+pub mod note;
+pub mod shift_register;
 
 /// Floppy drive specification:
 /// http://www.bitsavers.org/pdf/mitsubishi/floppy/MF355/UGD-0489A_MF355B_Specifications_Sep86.pdf
@@ -22,18 +25,6 @@ impl FloppyDrive {
     pub const MIN_POSITION_MOVEMENT: u8 = 2;
     pub const MAX_POSITION_STILL: u8 = 81;
     pub const MIN_POSITION_STILL: u8 = 79;
-
-    pub fn new() -> Self {
-        Self {
-            current_note: None,
-            current_note_tick: 0,
-            current_period_tick: 0,
-            current_position: 0,
-            current_state: false,
-            current_direction: Direction::Forward,
-            current_direction_tick: 0,
-        }
-    }
 
     pub fn set_note(&mut self, note: Option<Note>) {
         self.current_note = note.filter(|note| note.is_playable());
@@ -97,8 +88,8 @@ impl FloppyDrive {
 #[repr(u8)]
 pub enum Direction {
     #[default]
-    Forward = 0,
-    Reverse = 1,
+    Forward = 0, // logical 0 (actually HI)
+    Reverse = 1, // logical 1 (actually LO)
 }
 
 impl Direction {
@@ -128,25 +119,34 @@ impl DriveState {
 
     #[inline]
     pub fn direction(&self) -> Direction {
-        match ((self.0 & 0xFB) >> 2) == 0 {
-            true => Direction::Forward,
-            false => Direction::Reverse,
+        match ((self.0 & !0xFB) >> 2) == 0 {
+            // active low
+            false => Direction::Forward,
+            true => Direction::Reverse,
         }
     }
 
     #[inline]
     pub fn set_drive_select(&mut self, drive_select: bool) {
-        self.0 = (self.0 & 0xFE) | drive_select as u8;
+        // active low
+        self.0 = (self.0 & 0xFE) | !drive_select as u8;
     }
 
     #[inline]
     pub fn set_step(&mut self, step: bool) {
-        self.0 = (self.0 & 0xFD) | step as u8;
+        // active low
+        self.0 = (self.0 & 0xFD) | ((!step as u8) << 1);
     }
 
     #[inline]
     pub fn set_direction(&mut self, direction: Direction) {
-        self.0 = (self.0 & 0xFB) | direction as u8;
+        // active low so invert
+        self.0 = (self.0 & 0xFB) | ((direction.inverse() as u8) << 2);
+    }
+
+    #[inline]
+    pub fn as_u8(self) -> u8 {
+        self.0
     }
 }
 

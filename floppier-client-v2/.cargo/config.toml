@@ -6,12 +6,6 @@ rustflags = [
     "-C",
     "linker=flip-link",
     "-C",
-    "link-arg=--nmagic",
-    "-C",
-    "link-arg=-Tlink.x",
-    "-C",
-    "link-arg=-Tdefmt.x",
-    "-C",
     "llvm-args=--inline-threshold=5",
     "-C",
     "no-vectorize-loops",
@@ -22,3 +16,7 @@ target = "thumbv6m-none-eabi" # Cortex-M0 and Cortex-M0+
 
 [env]
 DEFMT_LOG = "trace"
+# DEFMT_RTT_BUFFER_SIZE = "8192"
+
+[unstable]
+build-std = ["core"]

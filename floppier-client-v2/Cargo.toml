@@ -23,8 +23,10 @@ embassy-rp = { git = "https://github.com/embassy-rs/embassy.git", branch = "main
     "unstable-pac",
     "time-driver",
     "critical-section-impl",
-    "rp2040",
+    "rp2040"
 ] }
+rp-pac = { git = "https://github.com/embassy-rs/rp-pac", rev = "c2e27609b021c444f634673155318977d7f0bdf6", features = ["defmt", "rp2040"] }
+
 embassy-embedded-hal = { git = "https://github.com/embassy-rs/embassy.git", branch = "main", features = [
     "defmt",
 ] }
@@ -32,9 +34,8 @@ embassy-embedded-hal = { git = "https://github.com/embassy-rs/embassy.git", bran
 # Embassy Supporting Crates
 embassy-futures = { git = "https://github.com/embassy-rs/embassy.git", branch = "main" }
 embassy-executor = { git = "https://github.com/embassy-rs/embassy.git", branch = "main", features = [
-    "arch-cortex-m",
+    "platform-cortex-m",
     "executor-thread",
-    "executor-interrupt",
     "defmt",
     "nightly",
 ] }
@@ -73,8 +74,6 @@ fixed = "1.28.0"
 num_enum = { version = "0.7.3", default-features = false }
 pio = "0.3.0"
 seq-macro = "0.3.5"
-usb-device = { version = "0.3.2" }
-usbd-serial = "0.2.2"
 
 [profile.dev]
 codegen-units = 1

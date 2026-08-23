@@ -1,9 +1,17 @@
 use std::{fmt::Display, path::Path};
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use midly::{Format, MetaMessage, MidiMessage, Smf, Timing, Track, TrackEvent, TrackEventKind};
 
-use floppier_proto::LimitedMidiMessage;
+/// A limited set of MIDI messages that can be sent to the client
+#[derive(Debug)]
+pub enum LimitedMidiMessage {
+    NoteOn { note: u8, velocity: u8 },
+    NoteOff { note: u8, velocity: u8 },
+    ProgramChange { program: u8 },
+    ControlChange { control: u8, value: u8 },
+    PitchBend { value: i16 },
+}
 
 #[derive(Debug)]
 pub struct AbsoluteMidiEvent {
