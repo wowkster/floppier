@@ -283,6 +283,8 @@ pub async fn step_task(r: ShiftRegisterResources) {
 /// the right frequency. Disabled before init and during reset.
 #[interrupt]
 fn TIMER_IRQ_1() {
+    let start_time = Instant::now();
+    
     // clear force flag
     TIMER.intf().modify(|w| w.set_alarm(1, false));
     // clear the irq
@@ -293,9 +295,6 @@ fn TIMER_IRQ_1() {
     // memory is live
     #[allow(static_mut_refs)]
     let step_executor = unsafe { STEP_EXECUTOR.assume_init_mut() };
-
-    let start_time = Instant::now();
-
     step_executor.tick_drives();
 
     let next_alarm_timestamp = start_time + Duration::from_ticks(TIMER_RESOLUTION_US);
@@ -303,7 +302,7 @@ fn TIMER_IRQ_1() {
     static SUCCESSFUL_COUNT: portable_atomic::AtomicU32 = portable_atomic::AtomicU32::new(0);
 
     let elapsed_us = start_time.elapsed().as_ticks();
-    if elapsed_us > TIMER_RESOLUTION_US {
+    if elapsed_us >= TIMER_RESOLUTION_US {
         // defmt::warn!(
         //     "[TIMER_IRQ_1] overran by {}us ({} executions since last overrun)",
         //     elapsed_us - TIMER_RESOLUTION_US,
