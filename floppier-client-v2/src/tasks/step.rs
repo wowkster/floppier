@@ -68,6 +68,12 @@ impl StepExecutor {
 
         state.set_drive_select(false);
         self.shift_register.write_byte_to_all(state.into());
+
+        // the physical heads are now homed at track 0, so re-sync the
+        // software position model
+        for floppy in &mut self.floppy_drives {
+            floppy.reset();
+        }
     }
 
     fn set_note(&mut self, index: usize, note: Option<Note>) {

@@ -30,7 +30,12 @@ impl FloppyDrive {
         self.current_note = note.filter(|note| note.is_playable());
         self.current_period_tick = 0;
         self.current_note_tick = 0;
-        self.current_direction_tick = 0;
+    }
+
+    /// Resets the drive model back to its power-on state. Should only be
+    /// called once the physical head is known to be at track 0.
+    pub fn reset(&mut self) {
+        *self = Self::default();
     }
 
     pub fn tick(&mut self, allow_movement: bool) -> DriveState {
