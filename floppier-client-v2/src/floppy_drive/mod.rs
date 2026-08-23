@@ -13,7 +13,13 @@ pub struct FloppyDrive {
     current_note: Option<Note>,
     current_note_tick: u32,
     current_state: bool,
-    current_period_tick: u32,
+    /// DDS phase accumulator; one full wrap = one note period, and the step
+    /// output level is the MSB. The average output frequency is exact, at the
+    /// cost of up to 1 tick of jitter on individual edges.
+    phase_acc: u32,
+    /// Amount added to `phase_acc` every tick, cached from the note table at
+    /// note-on (this is where a per-drive detune multiplier would hook in)
+    phase_inc: u32,
     current_position: u8,
     current_direction: Direction,
     current_direction_tick: u32,
@@ -28,7 +34,16 @@ impl FloppyDrive {
 
     pub fn set_note(&mut self, note: Option<Note>) {
         self.current_note = note.filter(|note| note.is_playable());
-        self.current_period_tick = 0;
+        self.phase_inc = match self.current_note {
+            Some(note) => note.phase_inc(),
+            None => 0,
+        };
+        // start the accumulator with the MSB matching the persisted output
+        // level, so a note change lengthens the in-flight half cycle instead
+        // of emitting a runt pulse, and `current_position`/`current_state`
+        // keep changing in lockstep (their shared parity is what keeps
+        // direction reversals on the /STEP asserting edge)
+        self.phase_acc = if self.current_state { 1 << 31 } else { 0 };
         self.current_note_tick = 0;
     }
 
@@ -39,20 +54,19 @@ impl FloppyDrive {
     }
 
     pub fn tick(&mut self, allow_movement: bool) -> DriveState {
-        let Some(note) = self.current_note else {
+        if self.current_note.is_none() {
             return DriveState::new(false, self.current_state, self.current_direction);
-        };
+        }
 
         self.current_note_tick += 1;
         self.current_direction_tick += 1;
         let drive_select = self.current_note_tick > 1;
 
         if drive_select {
-            self.current_period_tick += 1;
+            self.phase_acc = self.phase_acc.wrapping_add(self.phase_inc);
 
-            if self.current_period_tick >= note.half_ticks() {
+            if (self.phase_acc >> 31 != 0) != self.current_state {
                 self.toggle_step(allow_movement);
-                self.current_period_tick = 0;
             }
         }
 

@@ -1,13 +1,18 @@
 # Unison Detune ("Chorus") for Multi-Drive Channels
 
-**Status:** proposal — not yet implemented.
+**Status:** the DDS phase-accumulator core (section 3) is implemented in
+`floppier-client-v2` (single voice, no detune); the detune spread, `ParallelMode`
+variant, and host plumbing are still pending. The timer resolution has since been
+changed from 20µs to **16µs** (62.5 kHz tick, power of two so the increment
+derivation is a pure shift — see `TIMER_RESOLUTION_LOG2` in `lib.rs`); numbers
+below have been updated accordingly.
 **Scope:** `floppier-client-v2` firmware (`FloppyDrive` step generation, `SetChannelState` handling), `floppier-proto` (`ParallelMode`).
 
 ## 1. The idea
 
 When a channel is associated with multiple drives, all engaged drives currently
 play the *exact same* step frequency. Because every drive's step generator runs
-off the same 20µs tick counter with identical integer periods, the drives are
+off the same 16µs tick counter with identical integer periods, the drives are
 digitally phase-locked: N drives on one note sum into "one slightly louder
 drive," not a fuller sound.
 
@@ -38,12 +43,12 @@ Typical musical parameters:
 - Assign offsets center-out as velocity engages more drives:
   1 drive → `0¢`; 2 → `±7¢`; 3 → `0, ±9¢`; 4 → `±5, ±13¢`; …
 
-## 2. Why the current implementation can't do this
+## 2. Why the original implementation couldn't do this
 
-`FloppyDrive::tick` counts an integer number of 20µs ticks per half period
-(`Note::half_ticks()`). The smallest possible frequency change is therefore
-±1 tick on the half period, and the musical size of that step depends wildly on
-the note:
+The original `FloppyDrive::tick` counted an integer number of ticks per half
+period (`Note::half_ticks()`, since removed). The smallest possible frequency
+change was therefore ±1 tick on the half period, and the musical size of that
+step depended wildly on the note (values below at the former 20µs resolution):
 
 | Note | period (µs) | half period (ticks) | ±1 tick in cents |
 |------|-------------|---------------------|------------------|
@@ -64,7 +69,7 @@ Per drive:
 
 ```text
 acc:       u32     // phase accumulator
-phase_inc: u32     // added every 20µs tick; proportional to frequency
+phase_inc: u32     // added every 16µs tick; proportional to frequency
 ```
 
 Every tick:
@@ -79,11 +84,14 @@ if step_level != current_state {
 
 - One full accumulator wrap = one full step-signal period, so
   `phase_inc = f × 2^32 / F_TICK` with `F_TICK = 1 / TIMER_RESOLUTION_US
-  = 50 kHz`. Example: A4 (440 Hz) → `phase_inc ≈ 37_795_712`.
-- **Frequency resolution is `F_TICK / 2^32` ≈ 11.6 µHz** — effectively
+  = 62.5 kHz`. Because the resolution is a power of two, the table derivation
+  from the period table is a pure shift-divide:
+  `phase_inc = (1 << (32 + TIMER_RESOLUTION_LOG2)) / period_us`.
+  Example: A4 (2272µs table period) → `phase_inc = 2^36 / 2272 = 30_246_248`.
+- **Frequency resolution is `F_TICK / 2^32` ≈ 14.6 µHz** — effectively
   continuous. Sub-cent detune is trivial at every pitch.
-- Individual edges still land on 20µs tick boundaries, so each edge carries up
-  to ±20µs of jitter, but the *average* frequency is exact because the
+- Individual edges still land on 16µs tick boundaries, so each edge carries up
+  to ±16µs of jitter, but the *average* frequency is exact because the
   accumulator carries the remainder across cycles. On a mechanism this noisy
   the jitter is inaudible (it is the same dithering trick used by 1-bit audio).
 
@@ -119,9 +127,11 @@ current firmware and must be preserved:
 2. **Minimum half period of 4 ticks.** Half periods of 3 ticks make the DIR pin
    change land on the same shift-register latch as the executing step edge — a
    setup-time race at direction reversals. Clamp
-   `phase_inc ≤ 2^29` (half period ≥ 4 ticks, i.e. f ≤ 6.25 kHz), which also
-   retires the existing race on G8–B8. Apply the clamp *after* the detune
-   multiply so a downward-detuned high note can't slip under the floor.
+   `phase_inc ≤ 2^29` (half period ≥ 4 ticks, i.e. f ≤ 7812.5 Hz), which at
+   the 16µs resolution excludes only B8 and retires the race entirely
+   (implemented as `MAX_PHASE_INC` in `note.rs`, applied at table build time).
+   When detune lands, apply the clamp *after* the detune multiply so a
+   downward-detuned high note can't slip under the floor.
 3. **Direction-delay logic is untouched.** `current_direction_tick` counts
    ticks, not periods, and keeps working as-is.
 
@@ -129,9 +139,9 @@ current firmware and must be preserved:
 
 | Area | Change |
 |------|--------|
-| `floppy_drive/note.rs` | Replace `NOTE_TO_HALF_TICKS_TABLE` with a compile-time `NOTE_TO_PHASE_INC_TABLE` (`period_us → 2^32 × 20 / period_us`, const-evaluated). Unplayable notes stay 0. |
-| `floppy_drive/mod.rs` | `FloppyDrive` gains `acc: u32`, `phase_inc: u32`; `set_note` takes (or looks up) the increment and applies a Q16 detune factor; `tick` uses the accumulator; `reset` clears both. |
-| `tasks/step.rs` | `SetChannelState` assigns detune offsets center-out to the engaged drives of the channel. |
+| `floppy_drive/note.rs` | **Done.** `NOTE_TO_PHASE_INC_TABLE` built by a `const fn` loop from the period table; over-ceiling notes zeroed; compile-time asserts validate the table. |
+| `floppy_drive/mod.rs` | **Done** (single voice). `FloppyDrive` has `phase_acc`/`phase_inc`; `set_note` caches the increment (the detune factor multiplies in here later); `tick` uses the accumulator. |
+| `tasks/step.rs` | Pending: `SetChannelState` assigns detune offsets center-out to the engaged drives of the channel. |
 | `floppier-proto` | `ParallelMode` gains a variant, e.g. `Unison { spread_cents: u8 }`, so the host can enable/tune the effect per session. |
 | Host (`floppier-server`) | Expose spread configuration; no timing changes needed. |
 
@@ -146,7 +156,7 @@ Roughly in order of payoff:
 
 ### 4.1 Nothing — the plain implementation already fits (do this first)
 
-Budget check: 20µs tick at 125 MHz ≈ 2500 cycles. Eight drives × (~tens of
+Budget check: 16µs tick at 125 MHz ≈ 2000 cycles. Eight drives × (~tens of
 cycles of accumulator + drive-state logic) plus the PIO FIFO pushes is a few
 hundred cycles. The DDS refactor needs no acceleration to ship. The options
 below are for headroom, jitter elimination, or the pitch-bend follow-on.
@@ -176,14 +186,14 @@ The shift register is already PIO-driven. The larger architectural option is to
 make the *timing* hardware-owned too:
 
 - Clock a PIO state machine so it emits one 64-bit shift-register frame
-  (8 drive-state bytes + RCLK latch) every 20µs, paced by the PIO clock
+  (8 drive-state bytes + RCLK latch) every 16µs, paced by the PIO clock
   divider instead of `TIMER_IRQ_1`.
 - Feed it from a DMA channel reading a ring of precomputed frames
   (two ping-pong buffers, DMA channels chained to each other).
-- The CPU's job changes from "hit a hard 20µs deadline in a P0 interrupt" to
-  "refill a buffer of N frames sometime in the next N×20µs" — e.g. 16-frame
-  buffers give a lazy 320µs deadline while output cadence stays *exactly*
-  20µs, jitter-free, forever.
+- The CPU's job changes from "hit a hard 16µs deadline in a P0 interrupt" to
+  "refill a buffer of N frames sometime in the next N×16µs" — e.g. 16-frame
+  buffers give a lazy 256µs deadline while output cadence stays *exactly*
+  16µs, jitter-free, forever.
 
 What this buys:
 
@@ -194,7 +204,7 @@ What this buys:
 
 Costs, stated honestly:
 
-- Note-on latency becomes "up to one buffer" (≤320µs with 16-frame buffers —
+- Note-on latency becomes "up to one buffer" (≤256µs with 16-frame buffers —
   inaudible; MIDI-over-CAN jitter is already larger).
 - The TRK0 introspection design gets more complex: gate-bit rotation is baked
   into frames ahead of time, so attributing a GPIO sample to the drive being
@@ -207,7 +217,7 @@ Costs, stated honestly:
 
 Recommendation: keep the timer-ISR design until note density or added per-tick
 work (16+ drives per controller, envelopes, TRK0 bookkeeping) pressures the
-20µs budget; the DDS refactor is deliberately independent of this choice.
+16µs budget; the DDS refactor is deliberately independent of this choice.
 
 ### 4.5 Core split (already in place)
 
